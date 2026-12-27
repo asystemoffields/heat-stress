@@ -66,7 +66,7 @@ class SolarGaps(unittest.TestCase):
         self.forecast(page, None, None)
         self.assertEqual(page.locator("#cur-flag").inner_text(), "Unavailable")
         self.assertEqual(page.locator("#cur-wbgt").inner_text(), "—")
-        self.assertEqual(page.locator("#cur-ta").inner_text(), "34.0°C")
+        self.assertEqual(page.locator("#cur-ta").inner_text(), "34°C")
         self.assertNotIn("Sport/exertion", page.locator("#cur-advice").inner_text())
         self.assertIsNone(page.evaluate("window.__CUR.flag"))
         self.assertEqual(page.locator("#hstrip .wb").count(), 2)
