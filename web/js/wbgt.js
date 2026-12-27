@@ -110,8 +110,13 @@ function calcTnw(Ta, P, w2, rsds, f, coszda, rsus, rlds, rlus, ea) {
 }
 
 // Main entry. inp: { Ta(°C), RH(%) | dewpoint(°C), wind10(m/s), rsds, rsdsDiffuse (W/m²),
-//   pressure(hPa), cloud(%), cosz }. Returns °C values.
+//   pressure(hPa), cloud(%), cosz }. Unavailable estimates are null.
+// Night callers supply zero solar load. Missing daytime radiation is unknown.
 export function computeWBGT(inp) {
+  // Total shortwave also determines the wind correction for the shaded estimate.
+  if (!Number.isFinite(inp.rsds) || inp.rsds < 0) {
+    return { wbgt: null, wbgtShade: null, Tg: null, Tnw: null, wind2m: null, f: null };
+  }
   const Ta = inp.Ta + 273.15;
   const P = inp.pressure * 100;
   const ea = inp.dewpoint != null
@@ -121,19 +126,22 @@ export function computeWBGT(inp) {
   const coszda = Math.max(inp.cosz, COSZ_SLANT_FLOOR); // floored so low-sun beam terms stay finite
   const { rlds, rlus } = synthLongwave(Ta, ea, inp.cloud);
 
+  const TgSh = calcTg(Ta, P, w2, 0, 0, coszda, 0, rlds, rlus);
+  const TnwSh = calcTnw(Ta, P, w2, 0, 0, coszda, 0, rlds, rlus, ea);
+  const wbgtShade = 0.7 * TnwSh + 0.3 * TgSh - 273.15;
+  if (!Number.isFinite(inp.rsdsDiffuse) || inp.rsdsDiffuse < 0) {
+    return { wbgt: null, wbgtShade, Tg: null, Tnw: null, wind2m: w2, f: null };
+  }
+
   // Sun-exposed globe & natural wet-bulb (full shortwave load).
   const f = directFraction(inp.rsds, inp.rsdsDiffuse, inp.cosz);
   const rsus = C.albsfc * inp.rsds;
   const TgSun = calcTg(Ta, P, w2, inp.rsds, f, coszda, rsus, rlds, rlus);
   const TnwSun = calcTnw(Ta, P, w2, inp.rsds, f, coszda, rsus, rlds, rlus, ea);
 
-  // Shaded estimate: no shortwave load (conservative; longwave still applies).
-  const TgSh = calcTg(Ta, P, w2, 0, 0, coszda, 0, rlds, rlus);
-  const TnwSh = calcTnw(Ta, P, w2, 0, 0, coszda, 0, rlds, rlus, ea);
-
   return {
     wbgt: 0.7 * TnwSun + 0.2 * TgSun + 0.1 * Ta - 273.15,
-    wbgtShade: 0.7 * TnwSh + 0.3 * TgSh - 273.15,
+    wbgtShade,
     Tg: TgSun - 273.15, Tnw: TnwSun - 273.15, wind2m: w2, f,
   };
 }

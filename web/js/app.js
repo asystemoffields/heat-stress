@@ -44,16 +44,22 @@ function process(data, loc) {
     if (![ta, rh, wind, pressure].every(Number.isFinite)) continue; // skip data holes
     const utcMs = Date.parse(H.time[i] + 'Z') - off * 1000;
     const cosz = cosZenith(loc.lat, loc.lon, new Date(utcMs));
+    const day = H.is_day?.[i];
+    const isDay = day === 1 || (day !== 0 && cosz > 0);
+    // Keep this hour in the timeline even when a solar input is missing.
+    // Dropping it would silently substitute a neighboring hour as "current".
     const w = computeWBGT({
-      Ta: ta, RH: rh, dewpoint: H.dew_point_2m[i], wind10: wind,
-      rsds: H.shortwave_radiation_instant[i] || 0, rsdsDiffuse: H.diffuse_radiation_instant[i] || 0,
-      pressure, cloud: H.cloud_cover[i] || 0, cosz,
+      Ta: ta, RH: rh, dewpoint: H.dew_point_2m?.[i], wind10: wind,
+      rsds: isDay ? H.shortwave_radiation_instant?.[i] : 0,
+      rsdsDiffuse: isDay ? H.diffuse_radiation_instant?.[i] : 0,
+      pressure, cloud: H.cloud_cover?.[i] ?? 0, cosz,
     });
-    if (!Number.isFinite(w.wbgt) || !Number.isFinite(w.wbgtShade)) continue;
+    const shade = Number.isFinite(w.wbgtShade) ? w.wbgtShade : null;
+    const wbgt = isDay ? (Number.isFinite(w.wbgt) ? w.wbgt : null) : shade;
     hours.push({
       utcMs, localIso: H.time[i], hr: +H.time[i].slice(11, 13), date: H.time[i].slice(0, 10),
-      ta, rh, wind, feels: H.apparent_temperature[i], isDay: H.is_day[i],
-      wbgt: w.wbgt, shade: w.wbgtShade, hi: heatIndexC(ta, rh),
+      ta, rh, wind, feels: H.apparent_temperature?.[i], isDay,
+      wbgt, shade, hi: heatIndexC(ta, rh),
     });
   }
   if (!hours.length) throw new Error('no usable forecast data for this location');
@@ -70,22 +76,33 @@ function process(data, loc) {
 
 function renderAll() { renderCurrent(); renderHourly(); renderDaily(); }
 
-function pillColors(el, flag) { el.style.background = flag.color; el.style.color = flag.text || '#0b0e13'; }
+function pillColors(el, flag) {
+  el.style.background = flag ? flag.color : 'var(--field)';
+  el.style.color = flag ? flag.text || '#0b0e13' : 'var(--dim)';
+}
 
 function renderCurrent() {
   const h = state.hours[state.ci]; if (!h) return;
-  const flag = wbgtFlag(h.wbgt), cat = heatIndexCategory(h.hi);
+  const flag = Number.isFinite(h.wbgt) ? wbgtFlag(h.wbgt) : null;
+  const cat = heatIndexCategory(h.hi);
+  $('wbgt-label').textContent = h.isDay ? 'WBGT (in sun)' : 'WBGT (shade, night)';
   $('cur-wbgt').textContent = fmtT(h.wbgt, 1);
-  const f = $('cur-flag'); f.textContent = flag.name + ' flag'; pillColors(f, flag);
-  $('cur-advice').innerHTML = '';
-  $('cur-advice').append(advice(flag.advice, sportGuidance(h.wbgt)));
+  const f = $('cur-flag');
+  f.textContent = flag ? flag.name + ' flag' : 'Unavailable';
+  pillColors(f, flag);
+  $('cur-advice').replaceChildren(flag
+    ? advice(flag.advice, sportGuidance(h.wbgt))
+    : 'Incomplete forecast data. No WBGT activity guidance is available for this hour.');
   $('cur-ta').textContent = fmtT(h.ta);
   $('cur-feels').textContent = fmtT(h.feels);
   $('cur-hi').textContent = `${fmtT(h.hi)}${cat.name !== '—' ? ' · ' + cat.name : ''}`;
   $('cur-rh').textContent = `${Math.round(h.rh)}%`;
   $('cur-wind').textContent = fmtWind(h.wind);
   $('cur-shade').textContent = fmtT(h.shade, 1);
-  window.__CUR = { wbgt: +h.wbgt.toFixed(2), shade: +h.shade.toFixed(2), flag: flag.name, hi: +h.hi.toFixed(1), ta: h.ta };
+  window.__CUR = {
+    wbgt: flag ? +h.wbgt.toFixed(2) : null, flag: flag?.name ?? null,
+    shade: h.shade === null ? null : +h.shade.toFixed(2), hi: +h.hi.toFixed(1), ta: h.ta,
+  };
 }
 function advice(main, sport) {
   const frag = document.createDocumentFragment();
@@ -100,16 +117,20 @@ function renderHourly() {
   const slice = state.hours.slice(state.ci, state.ci + 24);
   const lo = 10, hi = 40, Hpx = 110;
   for (const h of slice) {
-    const night = !h.isDay;
-    const wbgt = night ? h.shade : h.wbgt; // "in sun" is meaningless at night → show shade
-    const flag = wbgtFlag(wbgt);
-    const ht = Math.max(4, Math.min(Hpx, (wbgt - lo) / (hi - lo) * Hpx));
+    const { wbgt } = h;
+    const flag = Number.isFinite(wbgt) ? wbgtFlag(wbgt) : null;
     const el = document.createElement('div');
     el.className = 'hbar'; el.setAttribute('role', 'img');
-    const lab = `${h.localIso.slice(11, 16)} · WBGT ${fmtT(wbgt, 1)}${night ? ' (shade, night)' : ''} (${flag.name}) · air ${fmtT(h.ta)}`;
+    const reading = flag ? `${fmtT(wbgt, 1)}${h.isDay ? '' : ' (shade, night)'} (${flag.name})` : 'unavailable';
+    const lab = `${h.localIso.slice(11, 16)} · WBGT ${reading} · air ${fmtT(h.ta)}`;
     el.title = lab; el.setAttribute('aria-label', lab);
-    const wb = document.createElement('div'); wb.className = 'wb'; wb.textContent = Math.round(toUnit(wbgt));
-    const bar = document.createElement('div'); bar.className = 'bar'; bar.style.height = ht + 'px'; bar.style.background = flag.color;
+    const wb = document.createElement('div'); wb.className = 'wb';
+    wb.textContent = flag ? Math.round(toUnit(wbgt)) : '—';
+    const bar = document.createElement('div'); bar.className = 'bar';
+    if (flag) {
+      bar.style.height = Math.max(4, Math.min(Hpx, (wbgt - lo) / (hi - lo) * Hpx)) + 'px';
+      bar.style.background = flag.color;
+    }
     const hr = document.createElement('div'); hr.className = 'hr'; hr.textContent = String(h.hr).padStart(2, '0');
     el.append(wb, bar, hr); strip.appendChild(el);
   }
@@ -125,13 +146,14 @@ function renderDaily() {
     if (count++ >= 7) break;
     const dayHrs = hrs.filter((h) => h.isDay);
     const pool = dayHrs.length ? dayHrs : hrs;
-    const peak = pool.reduce((m, h) => (h.wbgt > m.wbgt ? h : m), pool[0]);
-    const flag = wbgtFlag(peak.wbgt);
+    // An unobserved hour could have been the peak. Do not rate a partial day.
+    const peak = pool.every(h => Number.isFinite(h.wbgt)) ? Math.max(...pool.map(h => h.wbgt)) : null;
+    const flag = peak === null ? null : wbgtFlag(peak);
     const dn = count === 1 ? 'Today' : new Date(date + 'T00:00:00').toLocaleDateString(undefined, { weekday: 'short' });
     const el = document.createElement('div'); el.className = 'day';
     const dnEl = document.createElement('div'); dnEl.className = 'dn'; dnEl.textContent = dn;
-    const dwEl = document.createElement('div'); dwEl.className = 'dw'; dwEl.textContent = Math.round(toUnit(peak.wbgt)) + '°';
-    const dfEl = document.createElement('div'); dfEl.className = 'df'; dfEl.textContent = flag.name; pillColors(dfEl, flag);
+    const dwEl = document.createElement('div'); dwEl.className = 'dw'; dwEl.textContent = flag ? Math.round(toUnit(peak)) + '°' : '—';
+    const dfEl = document.createElement('div'); dfEl.className = 'df'; dfEl.textContent = flag ? flag.name : 'Incomplete'; pillColors(dfEl, flag);
     el.append(dnEl, dwEl, dfEl); days.appendChild(el);
   }
 }

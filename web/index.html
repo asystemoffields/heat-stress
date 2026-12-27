@@ -50,7 +50,7 @@
     <section id="current" class="card hidden">
       <div class="cur-main">
         <div class="cur-wbgt">
-          <div class="lab">WBGT (in sun)</div>
+          <div class="lab" id="wbgt-label">WBGT (in sun)</div>
           <div class="val" id="cur-wbgt">—</div>
           <div class="flag" id="cur-flag">—</div>
         </div>
@@ -95,6 +95,7 @@
         forecast, and maps it to plain-language activity guidance.</p>
       <ul>
         <li><b>WBGT (in sun)</b> assumes direct sun on open ground; <b>in shade</b> is the lower value out of direct sun. Night hours are shown as the shade value.</li>
+        <li>Missing daytime solar readings leave in-sun WBGT and activity guidance unavailable. A dash marks a missing hour. An incomplete day has no peak flag.</li>
         <li>Flags (White→Black) follow US military WBGT categories; the Heat Index uses NWS health categories.</li>
         <li>Everything is computed in your browser. No login, nothing stored or sent anywhere.</li>
       </ul>
