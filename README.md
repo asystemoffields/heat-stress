@@ -26,6 +26,14 @@ anyone, anywhere, a WBGT-based heat-stress forecast with activity guidance, for 
 - Next-24-hour WBGT strip and 7-day peak-WBGT outlook.
 - °C / °F toggle. Everything computed client-side.
 
+If either daytime solar reading is missing, the app withholds in-sun WBGT and activity
+guidance for that hour. A missing total also prevents a shade estimate because it affects
+the wind adjustment. The hourly strip retains the time slot and the day is marked
+incomplete. Numeric zero stays valid. Night hours use the shade estimate.
+Missing wind, pressure, temperature, cloud cover or both humidity and dew point
+also leave WBGT unavailable for that hour. The heat index only needs temperature
+and relative humidity, so it can still appear when other readings are missing.
+
 ## Run locally
 
 No build step. `cd web && python -m http.server 8000`, then open `http://localhost:8000/`.
