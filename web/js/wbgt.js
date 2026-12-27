@@ -114,12 +114,15 @@ function calcTnw(Ta, P, w2, rsds, f, coszda, rsus, rlds, rlus, ea) {
 // Night callers supply zero solar load. Missing daytime radiation is unknown.
 export function computeWBGT(inp) {
   // Total shortwave also determines the wind correction for the shaded estimate.
-  if (!Number.isFinite(inp.rsds) || inp.rsds < 0) {
+  const hasDewpoint = Number.isFinite(inp.dewpoint);
+  if (![inp.Ta, inp.pressure, inp.wind10, inp.cloud, inp.cosz, inp.rsds].every(Number.isFinite)
+      || (!hasDewpoint && !Number.isFinite(inp.RH))
+      || inp.pressure <= 0 || inp.wind10 < 0 || inp.rsds < 0) {
     return { wbgt: null, wbgtShade: null, Tg: null, Tnw: null, wind2m: null, f: null };
   }
   const Ta = inp.Ta + 273.15;
   const P = inp.pressure * 100;
-  const ea = inp.dewpoint != null
+  const ea = hasDewpoint
     ? 611.2 * Math.exp(17.62 * inp.dewpoint / (243.12 + inp.dewpoint))
     : (inp.RH / 100) * esat(Ta, P);
   const w2 = wind2m(inp.wind10, inp.cosz, inp.rsds);

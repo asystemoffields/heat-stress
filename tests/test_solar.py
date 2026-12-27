@@ -38,7 +38,7 @@ class SolarGaps(unittest.TestCase):
         page.goto(URL)
         return page
 
-    def forecast(self, page, total, diffuse, *, day=1, omit=False):
+    def forecast(self, page, total, diffuse, *, day=1, omit=False, overrides=None):
         # The next hour is always complete so skipping the missing hour is detectable.
         start = 12 if day else 0
         self.hourly = {
@@ -50,6 +50,8 @@ class SolarGaps(unittest.TestCase):
             "shortwave_radiation_instant": [total, 600],
             "diffuse_radiation_instant": [diffuse, 100],
         }
+        for field, reading in (overrides or {}).items():
+            self.hourly[field][0] = reading
         if omit:
             del self.hourly["diffuse_radiation_instant"]
         page.evaluate("sessionStorage.clear()")
@@ -96,6 +98,31 @@ class SolarGaps(unittest.TestCase):
         self.assertIsNotNone(page.evaluate("window.__CUR.wbgt"))
         self.assertTrue(page.evaluate("window.__CUR.wbgt === window.__CUR.shade"))
         self.assertIn("night", page.locator("#wbgt-label").inner_text().lower())
+
+    def test_other_gaps_cannot_move_current_guidance_to_the_next_hour(self):
+        page = self.open_page()
+        for field, display in (("temperature_2m", "#cur-ta"), ("relative_humidity_2m", "#cur-rh"),
+                               ("wind_speed_10m", "#cur-wind"), ("surface_pressure", None),
+                               ("cloud_cover", None)):
+            with self.subTest(field=field):
+                self.forecast(page, 900, 100, overrides={field: None})
+                self.assertEqual(page.locator("#cur-flag").inner_text(), "Unavailable")
+                self.assertEqual(page.locator("#ddays .df").inner_text(), "Incomplete")
+                self.assertEqual(page.locator("#hstrip .hr").first.inner_text(), "12")
+                self.assertNotEqual(page.locator("#hstrip .wb").last.inner_text(), "—")
+                if display:
+                    self.assertEqual(page.locator(display).inner_text(), "—")
+                if field in ("temperature_2m", "relative_humidity_2m"):
+                    self.assertEqual(page.locator("#cur-hi").inner_text(), "—")
+                else:
+                    self.assertIsNotNone(page.evaluate("window.__CUR.hi"))
+
+    def test_dewpoint_can_support_wbgt_but_not_heat_index(self):
+        page = self.open_page()
+        self.forecast(page, 900, 100, overrides={"relative_humidity_2m": None, "dew_point_2m": 20})
+        self.assertIsNotNone(page.evaluate("window.__CUR.wbgt"))
+        self.assertIsNone(page.evaluate("window.__CUR.hi"))
+        self.assertEqual(page.locator("#cur-rh").inner_text(), "—")
 
     def test_existing_model_examples(self):
         page = self.context.new_page()

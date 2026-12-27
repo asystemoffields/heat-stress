@@ -39,27 +39,27 @@ function process(data, loc) {
   const H = data.hourly;
   const hours = [];
   for (let i = 0; i < H.time.length; i++) {
-    const ta = H.temperature_2m[i], rh = H.relative_humidity_2m[i];
-    const wind = H.wind_speed_10m[i], pressure = H.surface_pressure[i];
-    if (![ta, rh, wind, pressure].every(Number.isFinite)) continue; // skip data holes
+    const ta = H.temperature_2m?.[i], rh = H.relative_humidity_2m?.[i];
+    const wind = H.wind_speed_10m?.[i], pressure = H.surface_pressure?.[i];
     const utcMs = Date.parse(H.time[i] + 'Z') - off * 1000;
+    if (!Number.isFinite(utcMs)) continue;
     const cosz = cosZenith(loc.lat, loc.lon, new Date(utcMs));
     const day = H.is_day?.[i];
     const isDay = day === 1 || (day !== 0 && cosz > 0);
-    // Keep this hour in the timeline even when a solar input is missing.
+    // Keep this hour in the timeline even when a model input is missing.
     // Dropping it would silently substitute a neighboring hour as "current".
     const w = computeWBGT({
       Ta: ta, RH: rh, dewpoint: H.dew_point_2m?.[i], wind10: wind,
       rsds: isDay ? H.shortwave_radiation_instant?.[i] : 0,
       rsdsDiffuse: isDay ? H.diffuse_radiation_instant?.[i] : 0,
-      pressure, cloud: H.cloud_cover?.[i] ?? 0, cosz,
+      pressure, cloud: H.cloud_cover?.[i], cosz,
     });
     const shade = Number.isFinite(w.wbgtShade) ? w.wbgtShade : null;
     const wbgt = isDay ? (Number.isFinite(w.wbgt) ? w.wbgt : null) : shade;
     hours.push({
       utcMs, localIso: H.time[i], hr: +H.time[i].slice(11, 13), date: H.time[i].slice(0, 10),
       ta, rh, wind, feels: H.apparent_temperature?.[i], isDay,
-      wbgt, shade, hi: heatIndexC(ta, rh),
+      wbgt, shade, hi: Number.isFinite(ta) && Number.isFinite(rh) ? heatIndexC(ta, rh) : null,
     });
   }
   if (!hours.length) throw new Error('no usable forecast data for this location');
@@ -84,7 +84,7 @@ function pillColors(el, flag) {
 function renderCurrent() {
   const h = state.hours[state.ci]; if (!h) return;
   const flag = Number.isFinite(h.wbgt) ? wbgtFlag(h.wbgt) : null;
-  const cat = heatIndexCategory(h.hi);
+  const cat = Number.isFinite(h.hi) ? heatIndexCategory(h.hi) : null;
   $('wbgt-label').textContent = h.isDay ? 'WBGT (in sun)' : 'WBGT (shade, night)';
   $('cur-wbgt').textContent = fmtT(h.wbgt, 1);
   const f = $('cur-flag');
@@ -95,13 +95,14 @@ function renderCurrent() {
     : 'Incomplete forecast data. No WBGT activity guidance is available for this hour.');
   $('cur-ta').textContent = fmtT(h.ta);
   $('cur-feels').textContent = fmtT(h.feels);
-  $('cur-hi').textContent = `${fmtT(h.hi)}${cat.name !== '—' ? ' · ' + cat.name : ''}`;
-  $('cur-rh').textContent = `${Math.round(h.rh)}%`;
-  $('cur-wind').textContent = fmtWind(h.wind);
+  $('cur-hi').textContent = `${fmtT(h.hi)}${cat && cat.name !== '—' ? ' · ' + cat.name : ''}`;
+  $('cur-rh').textContent = Number.isFinite(h.rh) ? `${Math.round(h.rh)}%` : '—';
+  $('cur-wind').textContent = Number.isFinite(h.wind) ? fmtWind(h.wind) : '—';
   $('cur-shade').textContent = fmtT(h.shade, 1);
   window.__CUR = {
     wbgt: flag ? +h.wbgt.toFixed(2) : null, flag: flag?.name ?? null,
-    shade: h.shade === null ? null : +h.shade.toFixed(2), hi: +h.hi.toFixed(1), ta: h.ta,
+    shade: h.shade === null ? null : +h.shade.toFixed(2),
+    hi: Number.isFinite(h.hi) ? +h.hi.toFixed(1) : null, ta: h.ta ?? null,
   };
 }
 function advice(main, sport) {
